@@ -20,7 +20,51 @@ app.use((req, res, next) => {
 app.use(cors({ origin: CLIENT_ORIGIN, exposedHeaders: ["X-Total-Count", "Location"] }));
 app.use(express.json());
 
-// ---- routes will be added here ----
+// ---------- helpers ----------
+
+// ONE place that translates database errors into HTTP answers.
+// Known errors get an answer here; anything else goes to the error middleware (500).
+function handleDbError(err, res, next) {
+  if (err instanceof mongoose.Error.ValidationError) {
+    const details = Object.values(err.errors).map((e) => e.message);
+    return res.status(400).json({ error: "Validation failed", details });
+  }
+  if (err instanceof mongoose.Error.CastError) {
+    const message =
+      err.path === "_id" ? "Invalid id" : `${err.path} has an invalid value`;
+    return res.status(400).json({ error: message });
+  }
+  if (err.code === 11000) {
+    const fields = Object.keys(err.keyValue ?? {}).join(" and ");
+    return res
+      .status(409)
+      .json({ error: `A record with the same ${fields} already exists` });
+  }
+  next(err);
+}
+
+// ---------- authors ----------
+
+app.get("/api/authors", async (req, res, next) => {
+  try {
+    const authors = await Author.find().sort({ name: 1 });
+    res.json(authors);
+  } catch (err) {
+    handleDbError(err, res, next);
+  }
+});
+
+app.get("/api/authors/:id", async (req, res, next) => {
+  try {
+    const author = await Author.findById(req.params.id);
+    if (!author) return res.status(404).json({ error: "Author not found" });
+    res.json(author);
+  } catch (err) {
+    handleDbError(err, res, next);
+  }
+});
+
+// ---- more routes will be added here ----
 
 // Anything that matched no route
 app.use((req, res) => {
