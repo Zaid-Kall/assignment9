@@ -87,6 +87,21 @@ app.post("/api/authors", async (req, res, next) => {
     handleDbError(err, res, next);
   }
 });
+app.patch("/api/authors/:id", async (req, res, next) => {
+  try {
+    if (!isPlainObject(req.body)) {
+      return res.status(400).json({ error: "Request body must be a JSON object" });
+    }
+    // find -> change -> save(), so the schema validates the whole author
+    const author = await Author.findById(req.params.id);
+    if (!author) return res.status(404).json({ error: "Author not found" });
+    author.set(pickFields(req.body, ["name", "born"]));
+    await author.save();
+    res.json(author);
+  } catch (err) {
+    handleDbError(err, res, next);
+  }
+});
 // ---- more routes will be added here ----
 
 // Anything that matched no route
