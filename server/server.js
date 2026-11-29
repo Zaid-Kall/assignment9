@@ -63,7 +63,30 @@ app.get("/api/authors/:id", async (req, res, next) => {
     handleDbError(err, res, next);
   }
 });
+// Copies only the listed fields: unknown fields (and any id) are ignored
+function pickFields(body, fields) {
+  const picked = {};
+  for (const field of fields) {
+    if (body[field] !== undefined) picked[field] = body[field];
+  }
+  return picked;
+}
 
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+app.post("/api/authors", async (req, res, next) => {
+  try {
+    if (!isPlainObject(req.body)) {
+      return res.status(400).json({ error: "Request body must be a JSON object" });
+    }
+    const author = await Author.create(pickFields(req.body, ["name", "born"]));
+    res.status(201).location(`/api/authors/${author.id}`).json(author);
+  } catch (err) {
+    handleDbError(err, res, next);
+  }
+});
 // ---- more routes will be added here ----
 
 // Anything that matched no route
