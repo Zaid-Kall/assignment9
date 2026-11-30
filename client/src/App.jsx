@@ -9,7 +9,7 @@ import StatsPanel from "./components/StatsPanel.jsx";
 import "./App.css";
 
 const PAGE_SIZE = 5;
-const initialFilters = { q: "", genre: "", read: "", sort: "", order: "asc" };
+const initialFilters = { q: "", author: "", genre: "", read: "", sort: "", order: "asc" };
 
 function App() {
   const [filters, setFilters] = useState(initialFilters);
@@ -46,8 +46,8 @@ function App() {
     return () => clearTimeout(timer);
   }, [filters.q]);
 
-  const { genre, read, sort, order } = filters;
-  const requestKey = [debouncedQ, genre, read, sort, order, page, reloadCount].join("|");
+  const { author, genre, read, sort, order } = filters;
+  const requestKey = [debouncedQ, author, genre, read, sort, order, page, reloadCount].join("|");
 
   useEffect(() => {
     // Cleanup aborts the previous request, so an old response never overwrites a newer one
@@ -56,6 +56,7 @@ function App() {
     listBooks(
       {
         q: debouncedQ,
+        author,
         genre,
         read,
         sort,
@@ -82,7 +83,7 @@ function App() {
       });
 
     return () => controller.abort();
-  }, [requestKey, debouncedQ, genre, read, sort, order, page]);
+  }, [requestKey, debouncedQ, author, genre, read, sort, order, page]);
 
   const loading = result.key !== requestKey;
   const totalPages = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
@@ -168,7 +169,12 @@ function App() {
 
       <StatsPanel refreshKey={reloadCount} />
 
-      <BookControls filters={filters} onChange={handleChange} onReset={handleReset} />
+      <BookControls
+        filters={filters}
+        authors={authors}
+        onChange={handleChange}
+        onReset={handleReset}
+      />
 
       {actionError && (
         <p className="message error" role="alert">
@@ -180,7 +186,7 @@ function App() {
         books={result.items}
         loading={loading}
         error={result.error}
-        filtered={Boolean(debouncedQ || genre || read)}
+        filtered={Boolean(debouncedQ || author || genre || read)}
         onEdit={handleEdit}
         onRetry={reload}
         onToggleRead={handleToggleRead}
