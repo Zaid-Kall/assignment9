@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import mongoose from "mongoose";
 import Author from "./models/Author.js";
-import Book from "./models/Book.js";
+import Book, { GENRES } from "./models/Book.js";
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
@@ -225,6 +225,112 @@ app.delete("/api/books/:id", async (req, res, next) => {
     const book = await Book.findByIdAndDelete(req.params.id);
     if (!book) return res.status(404).json({ error: "Book not found" });
     res.status(204).end();
+  } catch (err) {
+    handleDbError(err, res, next);
+  }
+});
+// ---------- list of books: filters, sorting, paging ----------
+
+const SORT_FIELDS = ["title", "year", "rating", "createdAt"];
+
+// Escapes the characters that have a special meaning inside a regular expression
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Reads and checks the query string.
+// Returns { errors } or { filter, sort, limit, page }.
+function parseBookQuery(query) {
+  const errors = [];
+
+  // A repeated parameter (?genre=a&genre=b) arrives as an array: that is an error
+  const single = (name) => {
+    const value = query[name];
+    if (value === undefined) return undefined;
+    if (typeof value !== "string") {
+      errors.push(`${name} must be a single value`);
+      return undefined;
+    }
+    return value;
+  };
+
+  const genre = single("genre");
+  const read = single("read");
+  const author = single("author");
+  const tag = single("tag");
+  const q = single("q");
+  const sort = single("sort") ?? "createdAt";
+  const order = single("order") ?? "asc";
+  const limitText = single("limit");
+  const pageText = single("page");
+
+  if (genre !== undefined && !GENRES.includes(genre)) {
+    errors.push(`genre must be one of: ${GENRES.join(", ")}`);
+  }
+  if (read !== undefined && read !== "true" && read !== "false") {
+    errors.push("read must be true or false");
+  }
+  if (author !== undefined && !mongoose.isObjectIdOrHexString(author)) {
+    errors.push("author must be a valid author id");
+  }
+  if (!SORT_FIELDS.includes(sort)) {
+    errors.push(`sort must be one of: ${SORT_FIELDS.join(", ")}`);
+  }
+  if (order !== "asc" && order !== "desc") {
+    errors.push("order must be asc or desc");
+  }
+
+  const toInt = (text, name, min, max, fallback) => {
+    if (text === undefined) return fallback;
+    if (!/^\d+$/.test(text) || Number(text) < min || Number(text) > max) {
+      errors.push(`${name} must be an integer between ${min} and ${max}`);
+      return fallback;
+    }
+    return Number(text);
+  };
+  const limit = toInt(limitText, "limit", 1, 50, 10);
+  const page = toInt(pageText, "page", 1, 1000000, 1);
+
+  if (errors.length > 0) return { errors };
+
+  const filter = {};
+  if (genre !== undefined) filter.genre = genre;
+  if (read !== undefined) filter.read = read === "true";
+  if (author !== undefined) filter.author = author;
+  if (tag !== undefined && tag.trim() !== "") {
+    filter.tags = tag.trim().toLowerCase();
+  }
+  if (q !== undefined && q.trim() !== "") {
+    filter.title = { $regex: escapeRegex(q.trim()), $options: "i" };
+  }
+
+  // _id is a second sort key, so books with the same value keep a stable order between pages
+  const direction = order === "asc" ? 1 : -1;
+  return { filter, sort: { [sort]: direction, _id: 1 }, limit, page };
+}
+
+app.get("/api/books", async (req, res, next) => {
+  try {
+    const parsed = parseBookQuery(req.query);
+    if (parsed.errors) {
+      return res
+        .status(400)
+        .json({ error: "Invalid query", details: parsed.errors });
+    }
+    const { filter, sort, limit, page } = parsed;
+
+    // The page and the total count are requested at the same time
+    const [books, total] = await Promise.all([
+      Book.find(filter)
+        .sort(sort)
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate("author", "name"),
+      Book.countDocuments(filter),
+    ]);
+
+    res.set("X-Total-Count", String(total));
+    res.json(books);
   } catch (err) {
     handleDbError(err, res, next);
   }
