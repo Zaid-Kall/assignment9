@@ -479,3 +479,77 @@ This `_id` is the same value that appears in the `author` field of the book abov
 After the first two steps the data was still there. After `down -v` the database was empty.
 
 The books live in MongoDB, not in the memory of the Node process, so restarting the server cannot remove them. `docker compose down` removes the container and its network but not the named volume, and in `compose.yaml` the line `mongo-data:/data/db` mounts that volume on the folder where MongoDB writes its files, so the new container found the old data. The option `-v` also deletes the named volume `mongo-data` (the one declared at the bottom of `compose.yaml`), and that is why the data was lost. The unique indexes were stored in the same volume, so they were lost too: I restarted the server, so `Model.init()` built them again, and then I ran `npm run seed`.
+
+### 2. `unique`
+
+*Experiment.* In a scratch script I called `Book.create` twice with the same title and the same author. The first insert worked. The second one failed with the error name `MongoServerError` and the code `11000`; the message says `E11000 duplicate key error collection: readinglist.books index: author_1_title_1 ...`. It is not a Mongoose `ValidationError`: I checked it with `instanceof` and the answer was `false`.
+
+`unique` is not a validator because it does not check anything in JavaScript. It only asks MongoDB to build a unique index, and the database refuses the second write when it happens, so Mongoose cannot know the result before the insert. My helper function that translates database errors looks at `err.code === 11000` and answers `409` with `{ "error": "A record with the same author and title already exists" }`. A search before the insert would not be safe, because two requests arriving at the same time could both pass it.
+
+### 3. Update validators
+
+*Experiment.* In a scratch script I changed the `year` of the book `Dune` to a year in the future (the current year plus 5) in three ways:
+
+| Way | What happened |
+| --- | --- |
+| `findByIdAndUpdate` with no options | The update was accepted, and the database contained `year: 2031` |
+| `findByIdAndUpdate` with `runValidators: true` | `ValidationError: year must be an integer between 1000 and the current year`; the year in the database stayed 1965 |
+| find, change, then `save()` | `ValidationError` with the same message; the year stayed 1965 |
+
+Without options, Mongoose does not run the schema validators on an update, so wrong data went into the database. I put the year back to 1965 after the test.
+
+I also tried an extra update: `rating: 4` on `Dune`, which is a read book, with `runValidators: true`. It was rejected with `rating is allowed only when read is true`, although the book is read. The rule needs the value of `read`, but in an update validator the function does not receive the whole document, so it cannot see it. With find, change and `save()`, Mongoose validates the whole document with all its fields, so the `rating` rule works even when only `read` or only `rating` is sent, and nobody can forget an option. This is why `PATCH` and `PUT` use find, change and `save()`.
+
+### 4. Not found and invalid
+
+A **malformed** id is a string that can never be an ObjectId, for example `abc`. A **well-formed** id has the right shape (24 hex characters) but no document has it, for example `000000000000000000000000`. My routes check the id with `mongoose.isObjectIdOrHexString`, and the helper that translates database errors also turns a `CastError` (what Mongoose throws when it cannot cast a value to an ObjectId) into a `400`, so a malformed id always gets `400` with `{ "error": "Invalid id" }`. With a well-formed id the query runs normally and finds nothing (`null`), so Mongoose gives no error, and the route answers `404` with `{ "error": "Book not found" }`. The first case is a mistake of the client, the second one is a valid request for something that does not exist (curl evidence 9 and 10).
+
+### 5. Embedding and referencing
+
+The tags are embedded because they belong to one book, they are small (at most 5 short strings), they are always read together with the book, and nobody needs a tag as a separate thing. The author is referenced because one author has many books, the author has its own resource (create, change, delete) and its own rules, and if the name were copied into every book, a change or a mistake in one copy would make the books disagree. If tags needed their own data (for example a description or a colour) or a page that lists all the books of a tag and lets the user rename a tag everywhere, I would make them a collection of their own and reference them. If an author were only a free text name that is typed in one book and is never shared, I would embed it.
+
+### 6. Integrity and `populate`
+
+*Experiment.* I did not edit the code of the route. I deleted the author straight in the database with `mongosh`, which skips the check of the route, so the effect is the same as removing the check. I deleted `Carl Sagan`, who has one book, `Cosmos`, and then asked for that book.
+
+Before the deletion (the author is populated):
+
+```
+curl --include http://localhost:3000/api/books/6b0d7bb710c93281dff4acc6
+
+HTTP/1.1 200 OK
+
+{"title":"Cosmos","author":{"name":"Carl Sagan","id":"6b0d7bb710c93281dff4acbd"},"year":1980,"genre":"science","read":false,"rating":null,"tags":[],"createdAt":"2026-11-30T13:35:51.355Z","updatedAt":"2026-11-30T13:35:51.355Z","id":"6b0d7bb710c93281dff4acc6"}
+```
+
+The deletion:
+
+```
+db.authors.deleteOne({ name: 'Carl Sagan' })
+{ acknowledged: true, deletedCount: 1 }
+```
+
+After the deletion:
+
+```
+curl --include http://localhost:3000/api/books/6b0d7bb710c93281dff4acc6
+
+HTTP/1.1 200 OK
+
+{"title":"Cosmos","author":null,"year":1980,"genre":"science","read":false,"rating":null,"tags":[],"createdAt":"2026-11-30T13:35:51.355Z","updatedAt":"2026-11-30T13:35:51.355Z","id":"6b0d7bb710c93281dff4acc6"}
+```
+
+The book is still there, with status `200`, but its `author` is `null`: the book keeps the id of an author that no longer exists, and `populate` finds nothing to put in its place. The list of books shows the same `null`, and the client prints "Unknown author". MongoDB has no foreign keys, so nothing stops this on its own. This is why the route that deletes an author counts the books of that author first and answers `409` when there are some. After the experiment I ran `npm run seed` to restore the data.
+
+*What `populate` does for ten books.* I turned on the Mongoose debug log (self-study notes below) and asked for 10 books with `populate("author", "name")`. Mongoose sent **2 queries**, not 11:
+
+```
+query 1: books.find [{},{"limit":10}]
+query 2: authors.find [{"_id":{"$in":["6b0d7bb710c93281dff4acb9","6b0d7bb710c93281dff4acba","6b0d7bb710c93281dff4acbb","6b0d7bb710c93281dff4acbc","6b0d7bb710c93281dff4acbd","6b0d7bb710c93281dff4acbe"]}},{"projection":{"name":1}}]
+```
+
+First it reads the books. Then it collects the author ids of those books (the six different ids), reads all those authors in one query with `$in`, and puts each author into the right book in memory.
+
+### 7. Secrets and configuration
+
+The connection string is written in `server/.env` (my real local file). It is also shown, with the local example value `mongodb://127.0.0.1:27017/readinglist`, in `server/.env.example` and in this README. The files that are committed are `.env.example` and the code, which only reads `process.env.MONGODB_URI` and has no password inside it. `server/.env` is listed in `.gitignore` and is **not** committed. A classmate (or a hosted database such as Atlas) copies `.env.example` to `.env` and changes the value of `MONGODB_URI` there, or sets the same variable in the settings of the hosting service. No code is edited, because the scripts load the file with `--env-file=.env`.
