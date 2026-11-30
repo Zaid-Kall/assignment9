@@ -97,3 +97,281 @@ client/
     App.jsx             state, data loading, pagination
   .env.example
 ```
+
+## API evidence with curl
+
+All commands were run against the real server with the database filled by `npm run seed`. The ids are the ones created by that seed run. To keep the page short, the headers `X-Powered-By`, `Access-Control-*`, `Vary`, `ETag`, `Date`, `Connection` and `Keep-Alive` are removed from the outputs below; everything else is the exact output. The flag `--silent` was also used, only to hide the progress meter. The JSON bodies were sent from a file (`body.json`), and its content is shown before each command.
+
+### 1. List with several query parameters and X-Total-Count
+
+```
+curl --include -X GET "http://localhost:3000/api/books?genre=fiction&sort=year&order=desc&limit=3"
+```
+
+```
+HTTP/1.1 200 OK
+X-Total-Count: 4
+Content-Type: application/json; charset=utf-8
+
+[{"title":"Dune Messiah","author":{"name":"Frank Herbert","id":"6b0d752478657d56078c2af6"},"year":1969,"genre":"fiction","read":false,"rating":null,"tags":["sci-fi"],"createdAt":"2026-11-30T13:07:48.223Z","updatedAt":"2026-11-30T13:07:48.223Z","id":"6b0d752478657d56078c2afd"},{"title":"Dune","author":{"name":"Frank Herbert","id":"6b0d752478657d56078c2af6"},"year":1965,"genre":"fiction","read":true,"rating":5,"tags":["sci-fi","classic"],"createdAt":"2026-11-30T13:07:48.222Z","updatedAt":"2026-11-30T13:07:48.222Z","id":"6b0d752478657d56078c2afc"},{"title":"1984","author":{"name":"George Orwell","id":"6b0d752478657d56078c2afb"},"year":1949,"genre":"fiction","read":true,"rating":5,"tags":["classic","dystopia"],"createdAt":"2026-11-30T13:07:48.224Z","updatedAt":"2026-11-30T13:07:48.224Z","id":"6b0d752478657d56078c2b04"}]
+```
+
+There are 4 fiction books, `limit=3` returns 3 of them, newest year first, and `X-Total-Count: 4` tells the client the total so it can compute the number of pages.
+
+### 2. One book with its author populated
+
+```
+curl --include -X GET http://localhost:3000/api/books/6b0d752478657d56078c2b04
+```
+
+```
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+
+{"title":"1984","author":{"name":"George Orwell","id":"6b0d752478657d56078c2afb"},"year":1949,"genre":"fiction","read":true,"rating":5,"tags":["classic","dystopia"],"createdAt":"2026-11-30T13:07:48.224Z","updatedAt":"2026-11-30T13:07:48.224Z","id":"6b0d752478657d56078c2b04"}
+```
+
+The book stores only the id of its author. `populate` replaces it with the author document (name and id), and the shared `toJSON` transform renames `_id` to `id` and removes `__v`.
+
+### 3. One author
+
+```
+curl --include -X GET http://localhost:3000/api/authors/6b0d752478657d56078c2afb
+```
+
+```
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+
+{"name":"George Orwell","born":1903,"createdAt":"2026-11-30T13:07:48.199Z","updatedAt":"2026-11-30T13:07:48.199Z","id":"6b0d752478657d56078c2afb"}
+```
+
+### 4. Statistics before a change
+
+```
+curl --include -X GET http://localhost:3000/api/stats
+```
+
+```
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+
+{"total":10,"read":5,"unread":5,"averageRating":4.6,"byGenre":{"fantasy":2,"fiction":4,"history":2,"science":2}}
+```
+
+### 5. Create a book: 201 Created and Location
+
+`body.json`:
+
+```
+{"title":"Homage to Catalonia","author":"6b0d752478657d56078c2afb","year":1938,"genre":"history","tags":["memoir"]}
+```
+
+```
+curl --include -X POST http://localhost:3000/api/books -H "Content-Type: application/json" --data-binary @body.json
+```
+
+```
+HTTP/1.1 201 Created
+Location: /api/books/6b0d7542266ac67920f333bb
+Content-Type: application/json; charset=utf-8
+
+{"title":"Homage to Catalonia","author":{"name":"George Orwell","id":"6b0d752478657d56078c2afb"},"year":1938,"genre":"history","read":false,"rating":null,"tags":["memoir"],"createdAt":"2026-11-30T13:08:18.866Z","updatedAt":"2026-11-30T13:08:18.866Z","id":"6b0d7542266ac67920f333bb"}
+```
+
+The status is 201 and the `Location` header holds the address of the new book.
+
+### 6. Statistics after the change
+
+```
+curl --include -X GET http://localhost:3000/api/stats
+```
+
+```
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+
+{"total":11,"read":5,"unread":6,"averageRating":4.6,"byGenre":{"fantasy":2,"fiction":4,"history":3,"science":2}}
+```
+
+Compared with item 4: `total` went from 10 to 11, `unread` from 5 to 6 and `history` from 2 to 3, because of the book created in item 5.
+
+### 7. 400 invalid body with `details`
+
+`body.json`:
+
+```
+{"title":"","author":"6b0d752478657d56078c2afb","year":3000,"genre":"poetry"}
+```
+
+```
+curl --include -X POST http://localhost:3000/api/books -H "Content-Type: application/json" --data-binary @body.json
+```
+
+```
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+
+{"error":"Validation failed","details":["title is required","year must be an integer between 1000 and the current year","genre must be one of: fiction, non-fiction, science, history, fantasy, other"]}
+```
+
+Mongoose validation reports every broken field, and the error helper turns them into the `details` list.
+
+### 8. 400 rating for an unread book
+
+`body.json`:
+
+```
+{"title":"Rating Test","author":"6b0d752478657d56078c2afb","year":2000,"read":false,"rating":5}
+```
+
+```
+curl --include -X POST http://localhost:3000/api/books -H "Content-Type: application/json" --data-binary @body.json
+```
+
+```
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+
+{"error":"Validation failed","details":["rating is allowed only when read is true"]}
+```
+
+### 9. 400 malformed id
+
+```
+curl --include -X GET http://localhost:3000/api/books/abc
+```
+
+```
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+
+{"error":"Invalid id"}
+```
+
+### 10. 404 well-formed id that does not exist
+
+```
+curl --include -X GET http://localhost:3000/api/books/000000000000000000000000
+```
+
+```
+HTTP/1.1 404 Not Found
+Content-Type: application/json; charset=utf-8
+
+{"error":"Book not found"}
+```
+
+An id that is not a valid ObjectId is a client mistake (400, item 9). A valid id that matches nothing is a missing resource (404).
+
+### 11. 400 author id that does not exist
+
+`body.json`:
+
+```
+{"title":"Rating Test","author":"000000000000000000000000","year":2000}
+```
+
+```
+curl --include -X POST http://localhost:3000/api/books -H "Content-Type: application/json" --data-binary @body.json
+```
+
+```
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+
+{"error":"author must be the id of an existing author"}
+```
+
+### 12. 409 duplicate book (same title, other letter case)
+
+`body.json`:
+
+```
+{"title":"HOMAGE TO CATALONIA","author":"6b0d752478657d56078c2afb","year":1938}
+```
+
+```
+curl --include -X POST http://localhost:3000/api/books -H "Content-Type: application/json" --data-binary @body.json
+```
+
+```
+HTTP/1.1 409 Conflict
+Content-Type: application/json; charset=utf-8
+
+{"error":"A record with the same author and title already exists"}
+```
+
+The check is done by the unique index on author and title with a case-insensitive collation, not by a query in the route. The title here is written in capital letters, and it is still refused.
+
+### 13. 409 delete an author who still has books
+
+```
+curl --include -X DELETE http://localhost:3000/api/authors/6b0d752478657d56078c2afb
+```
+
+```
+HTTP/1.1 409 Conflict
+Content-Type: application/json; charset=utf-8
+
+{"error":"Cannot delete this author: 3 book(s) still belong to them"}
+```
+
+The count is 3 because the book from item 5 still existed at that moment.
+
+### 14. 204 delete a book
+
+```
+curl --include -X DELETE http://localhost:3000/api/books/6b0d7542266ac67920f333bb
+```
+
+```
+HTTP/1.1 204 No Content
+```
+
+There is no body.
+
+### 15. 404 when the same delete is repeated
+
+```
+curl --include -X DELETE http://localhost:3000/api/books/6b0d7542266ac67920f333bb
+```
+
+```
+HTTP/1.1 404 Not Found
+Content-Type: application/json; charset=utf-8
+
+{"error":"Book not found"}
+```
+
+### 16. 400 malformed JSON body
+
+`body.json`:
+
+```
+{"title":
+```
+
+```
+curl --include -X POST http://localhost:3000/api/books -H "Content-Type: application/json" --data-binary @body.json
+```
+
+```
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+
+{"error":"Request body is not valid JSON"}
+```
+
+### 17. 404 unknown route
+
+```
+curl --include -X GET http://localhost:3000/api/nothing
+```
+
+```
+HTTP/1.1 404 Not Found
+Content-Type: application/json; charset=utf-8
+
+{"error":"Not found"}
+```
