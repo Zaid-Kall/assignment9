@@ -463,3 +463,19 @@ This `_id` is the same value that appears in the `author` field of the book abov
 ```
 
 `name_1` is the unique index on the author name. It has no collation, so this uniqueness is case-sensitive: `Frank Herbert` and `frank herbert` would be accepted as two different authors. The task asks only for a unique name, so I kept it simple, but this is a known limit.
+
+## Answers to the reasoning questions
+
+### 1. Persistence
+
+*Experiment.* I ran the three steps and, after each one, asked the server for `GET /api/stats` to see how many books were left.
+
+| Step | Result of `GET /api/stats` |
+| --- | --- |
+| Restart of the server (the container was not touched) | `{"total":10,"read":5,"unread":5,"averageRating":4.6,"byGenre":{"fantasy":2,"fiction":4,"history":2,"science":2}}` |
+| `docker compose down`, then `docker compose up -d` | the same 10 books: `{"total":10,"read":5,"unread":5,"averageRating":4.6,"byGenre":{"fantasy":2,"fiction":4,"history":2,"science":2}}` |
+| `docker compose down -v`, then `docker compose up -d` (no seed) | `{"total":0,"read":0,"unread":0,"averageRating":null,"byGenre":{}}` |
+
+After the first two steps the data was still there. After `down -v` the database was empty.
+
+The books live in MongoDB, not in the memory of the Node process, so restarting the server cannot remove them. `docker compose down` removes the container and its network but not the named volume, and in `compose.yaml` the line `mongo-data:/data/db` mounts that volume on the folder where MongoDB writes its files, so the new container found the old data. The option `-v` also deletes the named volume `mongo-data` (the one declared at the bottom of `compose.yaml`), and that is why the data was lost. The unique indexes were stored in the same volume, so they were lost too: I restarted the server, so `Model.init()` built them again, and then I ran `npm run seed`.
