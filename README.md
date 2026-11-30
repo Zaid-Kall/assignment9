@@ -375,3 +375,91 @@ Content-Type: application/json; charset=utf-8
 
 {"error":"Not found"}
 ```
+
+## MongoDB shell output
+
+These outputs come from `mongosh` running inside the MongoDB container, after `npm run seed`. Each command was run like this (the first one is shown; the others only change the expression):
+
+```
+docker compose exec -T mongo mongosh readinglist --quiet --eval "db.books.findOne()"
+```
+
+### `db.books.findOne()`
+
+```
+{
+  _id: ObjectId('6b0d752478657d56078c2afc'),
+  title: 'Dune',
+  author: ObjectId('6b0d752478657d56078c2af6'),
+  year: 1965,
+  genre: 'fiction',
+  read: true,
+  rating: 5,
+  tags: [ 'sci-fi', 'classic' ],
+  __v: 0,
+  createdAt: ISODate('2026-11-30T13:07:48.222Z'),
+  updatedAt: ISODate('2026-11-30T13:07:48.222Z')
+}
+```
+
+- `_id` is an `ObjectId`, created automatically for every document.
+- `author` is only the `ObjectId` of the author document (a reference). The name of the author is not copied into the book. The API fills it in with `populate`, as shown in the curl evidence.
+- `tags` is an embedded array inside the book. Tags have no collection of their own, because they belong to one book and are never queried alone.
+- `createdAt` and `updatedAt` are added by the `timestamps` option and are stored as real dates (`ISODate`), not as text.
+- `__v` is the version key that Mongoose adds. It is stored in the database, but the shared `toJSON` transform removes it from the API output, together with the change of `_id` to `id`.
+
+### `db.authors.findOne()`
+
+```
+{
+  _id: ObjectId('6b0d752478657d56078c2af6'),
+  name: 'Frank Herbert',
+  born: 1920,
+  __v: 0,
+  createdAt: ISODate('2026-11-30T13:07:48.197Z'),
+  updatedAt: ISODate('2026-11-30T13:07:48.197Z')
+}
+```
+
+This `_id` is the same value that appears in the `author` field of the book above. That value is the link between the two collections.
+
+### `db.books.getIndexes()`
+
+```
+[
+  { v: 2, key: { _id: 1 }, name: '_id_' },
+  {
+    v: 2,
+    key: { author: 1, title: 1 },
+    name: 'author_1_title_1',
+    unique: true,
+    collation: {
+      locale: 'en',
+      caseLevel: false,
+      caseFirst: 'off',
+      strength: 2,
+      numericOrdering: false,
+      alternate: 'non-ignorable',
+      maxVariable: 'punct',
+      normalization: false,
+      backwards: false,
+      version: '57.1'
+    }
+  }
+]
+```
+
+- `_id_` is the index that MongoDB always creates for `_id`.
+- `author_1_title_1` is the compound unique index on `author` and `title`. It is what refuses a second book with the same title for the same author, and the error code 11000 of this index becomes the 409 response (curl evidence 12).
+- `collation` with `locale: 'en'` and `strength: 2` makes the comparison case-insensitive, so `Homage to Catalonia` and `HOMAGE TO CATALONIA` count as the same title. The other collation fields are defaults filled in by MongoDB.
+
+### `db.authors.getIndexes()`
+
+```
+[
+  { v: 2, key: { _id: 1 }, name: '_id_' },
+  { v: 2, key: { name: 1 }, name: 'name_1', unique: true }
+]
+```
+
+`name_1` is the unique index on the author name. It has no collation, so this uniqueness is case-sensitive: `Frank Herbert` and `frank herbert` would be accepted as two different authors. The task asks only for a unique name, so I kept it simple, but this is a known limit.
