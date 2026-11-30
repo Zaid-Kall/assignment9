@@ -553,3 +553,62 @@ First it reads the books. Then it collects the author ids of those books (the si
 ### 7. Secrets and configuration
 
 The connection string is written in `server/.env` (my real local file). It is also shown, with the local example value `mongodb://127.0.0.1:27017/readinglist`, in `server/.env.example` and in this README. The files that are committed are `.env.example` and the code, which only reads `process.env.MONGODB_URI` and has no password inside it. `server/.env` is listed in `.gitignore` and is **not** committed. A classmate (or a hosted database such as Atlas) copies `.env.example` to `.env` and changes the value of `MONGODB_URI` there, or sets the same variable in the settings of the hosting service. No code is edited, because the scripts load the file with `--env-file=.env`.
+
+## Self-study notes
+
+### Case-insensitive unique title
+
+The unique index of the books is a compound index on `author` and `title` that is created with a **collation**: `{ locale: "en", strength: 2 }`. Strength 2 ignores the difference between capital and small letters, so the database itself treats `Homage to Catalonia` and `HOMAGE TO CATALONIA` as the same title for the same author. The other way I found was an extra field with the title in lower case, but then the code must keep that field in sync, and the database would not protect me if some code forgot to. I tested it: in the curl evidence (item 12) the title written in capital letters is refused with `409`, and `db.books.getIndexes()` shows the collation on the index.
+
+### Statistics with the aggregation pipeline
+
+`GET /api/stats` is computed by the database with `aggregate` and `$group`, not by loading every book into JavaScript. One pipeline groups all the books into one result: `$sum` counts them, `$cond` is used to count only the books with `read: true`, and `$avg` calculates the average rating. A second pipeline groups the books by `genre` and counts each group, so a genre with no books does not appear. `$avg` ignores `null` ratings and gives `null` when no book is rated, and the route sends that as `averageRating: null`. I chose this because the work is done where the data is, the server does not keep all the books in memory, and the numbers are always computed from the current data.
+
+### `isValidObjectId` and `isObjectIdOrHexString`
+
+The Mongoose documentation says that `isValidObjectId` returns `true` for any value that Mongoose can cast to an ObjectId (its examples are the 12 character string `'0123456789ab'` and the number `6`), while `isObjectIdOrHexString` returns `true` only for a real `ObjectId` or a 24 character hex string. I tried both with a scratch script:
+
+| Value | `isValidObjectId` | `isObjectIdOrHexString` |
+| --- | --- | --- |
+| a real 24 character id | true | true |
+| `"62261a65d66c6be0a63c051f"` | true | true |
+| `"abc"` | false | false |
+| `"abcdefghijkl"` (12 characters) | false | false |
+| `"0123456789ab"` (example of the documentation) | false | false |
+| the number `6` (example of the documentation) | false | false |
+| the number `123456789012` | false | false |
+| `null` | false | false |
+
+In the version that is installed here, both functions gave the same answer for every value I tried, including the two examples of the documentation, so I could not reproduce the difference. I use `isObjectIdOrHexString` for ids because its meaning is strict (only real ids) and does not depend on the version.
+
+### Mongoose debug log and `populate`
+
+`mongoose.set("debug", true)` makes Mongoose print every query it sends to MongoDB. I used a function instead of `true` to print them in a short form:
+
+```
+mongoose.set("debug", (collectionName, method, ...args) => {
+  console.log(collectionName + "." + method, JSON.stringify(args));
+});
+```
+
+With this log, a request for 10 books with `populate("author", "name")` showed **2 queries**: `books.find` with `limit: 10`, and one `authors.find` with `_id: { $in: [ ...the 6 author ids... ] }`. The full lines are in the answer to question 6.
+
+### `lean()` and the `toJSON` transform
+
+`lean()` returns plain JavaScript objects instead of Mongoose documents. This is faster, but the `toJSON` transform belongs to the document, so a lean object does not go through it. I compared the two with a scratch script:
+
+```
+keys with lean():            _id, title, author, year, genre, read, rating, tags, __v, createdAt, updatedAt
+keys of document.toJSON():   title, author, year, genre, read, rating, tags, createdAt, updatedAt, id
+```
+
+With `lean()` the client would receive `_id` and `__v` and no `id`. The responses in the curl evidence have `id` and no `_id`, which shows that the routes send documents that pass through the transform.
+
+### Reading the MongoDB logs
+
+`docker compose logs --tail 25 mongo` prints the last 25 lines that the `mongo` service wrote (`--tail` limits the number of lines, and adding `-f` follows the log live). MongoDB writes one JSON object per line with the time in UTC (`t`), the severity (`s`, `I` means information), the component (`c`), a message (`msg`) and details (`attr`). In my log I saw two kinds of lines:
+
+- `NETWORK` lines with `"msg":"Connection ended"` and a `connectionCount` that goes down (6, 5, 4): the connections of a script that used the database were closing when it finished.
+- `WTCHKPT` lines from the storage engine (WiredTiger) about a **checkpoint**, which is how it writes the data to disk. They appear about once a minute.
+
+There were no error lines.
