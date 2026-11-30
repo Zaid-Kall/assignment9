@@ -335,6 +335,44 @@ app.get("/api/books", async (req, res, next) => {
     handleDbError(err, res, next);
   }
 });
+// ---------- statistics: computed by the database on every request ----------
+
+app.get("/api/stats", async (req, res, next) => {
+  try {
+    const [totals, genres] = await Promise.all([
+      Book.aggregate([
+        {
+          $group: {
+            _id: null,
+            total: { $sum: 1 },
+            read: { $sum: { $cond: ["$read", 1, 0] } },
+            averageRating: { $avg: "$rating" }, // $avg ignores null ratings
+          },
+        },
+      ]),
+      Book.aggregate([{ $group: { _id: "$genre", count: { $sum: 1 } } }]),
+    ]);
+
+    const t = totals[0] ?? { total: 0, read: 0, averageRating: null };
+
+    // only genres that have at least one book appear here
+    const byGenre = {};
+    for (const g of genres.sort((a, b) => a._id.localeCompare(b._id))) {
+      byGenre[g._id] = g.count;
+    }
+
+    res.json({
+      total: t.total,
+      read: t.read,
+      unread: t.total - t.read,
+      averageRating:
+        t.averageRating === null ? null : Math.round(t.averageRating * 100) / 100,
+      byGenre,
+    });
+  } catch (err) {
+    handleDbError(err, res, next);
+  }
+});
 // ---- more routes will be added here ----
 
 // Anything that matched no route
