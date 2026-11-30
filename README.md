@@ -612,3 +612,24 @@ With `lean()` the client would receive `_id` and `__v` and no `id`. The response
 - `WTCHKPT` lines from the storage engine (WiredTiger) about a **checkpoint**, which is how it writes the data to disk. They appear about once a minute.
 
 There were no error lines.
+
+## Sorting by rating: where the unrated books appear
+
+A book that is not rated has `rating: null`. MongoDB sorts `null` before every number, so the position of the unrated books depends on the direction of the sort. I tested it with the 10 books of the seed data (5 are rated and 5 are not):
+
+| Request | Result |
+| --- | --- |
+| `GET /api/books?sort=rating&order=asc&limit=4` | `Dune Messiah`, `The Lord of the Rings`, `Homo Deus`, `Cosmos`: all four have `rating: null` |
+| `GET /api/books?sort=rating&order=desc&limit=10` | `Dune` 5, `A Brief History of Time` 5, `1984` 5, `The Hobbit` 4, `Sapiens` 4, then `Dune Messiah`, `The Lord of the Rings`, `Homo Deus`, `Cosmos`, `Animal Farm` with `null` |
+
+So with `asc` the unrated books are **first**, and with `desc` they are **last**. For a reader, the second case is the useful one (best books first), but in the first case the first page shows only books without a rating. I kept the behaviour of MongoDB and I did not hide it, because filtering the unrated books out would change the number of results, and the user may want to see them. The server sorts by `rating` and then by `_id`, so books with the same rating (or with no rating) always come in the same order and the pages do not repeat or skip a book.
+
+## Challenges
+
+1. **The server restarted by itself and requests came back empty.** The project is inside a OneDrive folder. While I collected the evidence, `node --watch` restarted the server again and again (it also watches the files of `node_modules`), and some curl requests got no answer. I used `npm start` (without watch) while I collected the evidence and ran the experiments, and `npm run dev` only for normal development.
+2. **JSON in PowerShell.** Writing JSON directly in the command line lost the double quotes. I wrote the body in a file (`body.json`, ignored by git) and sent it with `curl.exe --data-binary @body.json`.
+3. **The rating rule and the update validators.** The rule that a book can have a rating only when `read` is `true` did not work as I expected with `findByIdAndUpdate` and `runValidators: true`: the validator has no document (`this`), so it refused a valid rating for a book that was already read. With no options the update skipped the validators completely. The solution was to find the document, change the fields and call `save()`, which validates the whole document (see the answer to question 3).
+4. **Indexes after `docker compose down -v`.** This command deletes the volume, so the data **and** the indexes are gone, and the unique index of the books did not exist until the server was started again (`Model.init()` builds the indexes). I restart the server and then run `npm run seed`.
+5. **Stable paging.** Sorting only by `rating`, `year` or `title` gives an undefined order for equal values, so a book could appear on two pages. Adding `_id` as the last sort key fixed it.
+6. **Errors of the database as HTTP codes.** A duplicate book is a `MongoServerError` with code `11000`, an invalid id is a `CastError`, and a wrong field is a `ValidationError`. One helper, `handleDbError`, turns them into `409`, `400` and `400` with details, so the routes stay short.
+7. **`lean()` and the `id` field.** `lean()` skipped the `toJSON` transform and the responses had `_id` and `__v` instead of `id`, so the routes use documents (see the self-study notes).
