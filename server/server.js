@@ -147,6 +147,60 @@ app.get("/api/books/:id", async (req, res, next) => {
     handleDbError(err, res, next);
   }
 });
+// PUT replaces the whole book: optional fields that are omitted go back to their defaults
+app.put("/api/books/:id", async (req, res, next) => {
+  try {
+    if (!isPlainObject(req.body)) {
+      return res.status(400).json({ error: "Request body must be a JSON object" });
+    }
+    const data = pickFields(req.body, BOOK_FIELDS);
+
+    const book = await Book.findById(req.params.id);
+    if (!book) return res.status(404).json({ error: "Book not found" });
+
+    const authorError = await checkAuthor(data.author);
+    if (authorError) return res.status(400).json({ error: authorError });
+
+    // find -> change -> save(): the schema validates the whole book
+    book.set({
+      title: data.title,
+      author: data.author,
+      year: data.year,
+      genre: data.genre ?? "other",
+      read: data.read ?? false,
+      rating: data.rating ?? null,
+      tags: data.tags ?? [],
+    });
+    await book.save();
+    await book.populate("author", "name");
+    res.json(book);
+  } catch (err) {
+    handleDbError(err, res, next);
+  }
+});
+
+// PATCH changes only the fields that were sent
+app.patch("/api/books/:id", async (req, res, next) => {
+  try {
+    if (!isPlainObject(req.body)) {
+      return res.status(400).json({ error: "Request body must be a JSON object" });
+    }
+    const data = pickFields(req.body, BOOK_FIELDS);
+
+    const book = await Book.findById(req.params.id);
+    if (!book) return res.status(404).json({ error: "Book not found" });
+
+    const authorError = await checkAuthor(data.author);
+    if (authorError) return res.status(400).json({ error: authorError });
+
+    book.set(data);
+    await book.save();
+    await book.populate("author", "name");
+    res.json(book);
+  } catch (err) {
+    handleDbError(err, res, next);
+  }
+});
 // ---- more routes will be added here ----
 
 // Anything that matched no route
