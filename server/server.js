@@ -102,6 +102,51 @@ app.patch("/api/authors/:id", async (req, res, next) => {
     handleDbError(err, res, next);
   }
 });
+// ---------- books ----------
+
+const BOOK_FIELDS = ["title", "author", "year", "genre", "read", "rating", "tags"];
+
+// Returns an error message when the author id is not the id of an existing
+// author, or null when it is fine. A missing author is left to the schema,
+// whose "required" rule reports it.
+async function checkAuthor(authorId) {
+  if (authorId === undefined) return null;
+  if (
+    !mongoose.isObjectIdOrHexString(authorId) ||
+    !(await Author.exists({ _id: authorId }))
+  ) {
+    return "author must be the id of an existing author";
+  }
+  return null;
+}
+
+app.post("/api/books", async (req, res, next) => {
+  try {
+    if (!isPlainObject(req.body)) {
+      return res.status(400).json({ error: "Request body must be a JSON object" });
+    }
+    const data = pickFields(req.body, BOOK_FIELDS);
+
+    const authorError = await checkAuthor(data.author);
+    if (authorError) return res.status(400).json({ error: authorError });
+
+    const book = await Book.create(data);
+    await book.populate("author", "name");
+    res.status(201).location(`/api/books/${book.id}`).json(book);
+  } catch (err) {
+    handleDbError(err, res, next);
+  }
+});
+
+app.get("/api/books/:id", async (req, res, next) => {
+  try {
+    const book = await Book.findById(req.params.id).populate("author", "name");
+    if (!book) return res.status(404).json({ error: "Book not found" });
+    res.json(book);
+  } catch (err) {
+    handleDbError(err, res, next);
+  }
+});
 // ---- more routes will be added here ----
 
 // Anything that matched no route
