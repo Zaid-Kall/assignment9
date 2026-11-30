@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { listAuthors } from "./api/authors.js";
 import { createBook, deleteBook, listBooks, replaceBook, updateBook } from "./api/books.js";
+import AuthorsPanel from "./components/AuthorsPanel.jsx";
 import BookControls from "./components/BookControls.jsx";
 import BookForm from "./components/BookForm.jsx";
 import BookList from "./components/BookList.jsx";
@@ -20,6 +21,7 @@ function App() {
   const [result, setResult] = useState({ key: "", items: [], total: 0, error: "" });
   const [authors, setAuthors] = useState([]);
   const [authorsError, setAuthorsError] = useState("");
+  const [authorsVersion, setAuthorsVersion] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -37,7 +39,7 @@ function App() {
       });
 
     return () => controller.abort();
-  }, []);
+  }, [authorsVersion]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQ(filters.q.trim()), 300);
@@ -161,6 +163,8 @@ function App() {
           onCancel={() => setForm(null)}
         />
       )}
+
+      <AuthorsPanel authors={authors} onChanged={() => setAuthorsVersion((v) => v + 1)} />
 
       <StatsPanel refreshKey={reloadCount} />
 
