@@ -1,39 +1,51 @@
 import { useState } from "react";
 import { GENRES } from "../constants.js";
 
-function BookForm({ book, onSubmit, onCancel }) {
+function BookForm({ book, authors, authorsError, onSubmit, onCancel }) {
   const [title, setTitle] = useState(book?.title ?? "");
-  const [author, setAuthor] = useState(book?.author ?? "");
-  const [year, setYear] = useState(book ? String(book.year) : "");
-  const [genre, setGenre] = useState(book?.genre ?? "fiction");
+  const [authorId, setAuthorId] = useState(book?.author?.id ?? "");
+  const [year, setYear] = useState(book?.year ?? "");
+  const [genre, setGenre] = useState(book?.genre ?? "other");
   const [read, setRead] = useState(book?.read ?? false);
-  const [rating, setRating] = useState(book?.rating != null ? String(book.rating) : "");
-  const [error, setError] = useState("");
+  const [rating, setRating] = useState(book?.rating ?? "");
+  const [tagsText, setTagsText] = useState(book?.tags ? book.tags.join(", ") : "");
+  const [errors, setErrors] = useState([]);
   const [saving, setSaving] = useState(false);
 
-  async function handleSubmit(event) {
-    event.preventDefault();
+  async function handleSubmit(e) {
+    e.preventDefault();
+    if (saving) return;
+
+    setErrors([]);
     setSaving(true);
-    setError("");
+
+    const payload = {
+      title: title.trim(),
+      author: authorId,
+      year: year === "" ? undefined : Number(year),
+      genre,
+      read,
+      rating: read && rating !== "" ? Number(rating) : null,
+      tags: tagsText
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+    };
 
     try {
-      await onSubmit({
-        title,
-        author,
-        year: year === "" ? null : Number(year),
-        genre,
-        read,
-        rating: read && rating !== "" ? Number(rating) : null,
-      });
+      await onSubmit(payload);
     } catch (err) {
-      setError(err.message);
+      // Show every message of a 400 response, or the single error message
+      setErrors(err.details && err.details.length > 0 ? err.details : [err.message]);
       setSaving(false);
     }
   }
 
   return (
     <form className="book-form" onSubmit={handleSubmit}>
-      <h2>{book ? "Edit book" : "Add a book"}</h2>
+      <h2>{book ? "Edit book" : "Add book"}</h2>
+
+      {authorsError && <p className="message error">Could not load authors: {authorsError}</p>}
 
       <label>
         Title
@@ -42,7 +54,14 @@ function BookForm({ book, onSubmit, onCancel }) {
 
       <label>
         Author
-        <input value={author} onChange={(e) => setAuthor(e.target.value)} />
+        <select value={authorId} onChange={(e) => setAuthorId(e.target.value)}>
+          <option value="">Choose an author</option>
+          {authors.map((author) => (
+            <option key={author.id} value={author.id}>
+              {author.name}
+            </option>
+          ))}
+        </select>
       </label>
 
       <label>
@@ -61,26 +80,37 @@ function BookForm({ book, onSubmit, onCancel }) {
         </select>
       </label>
 
+      <label>
+        Tags (separated by commas)
+        <input
+          value={tagsText}
+          placeholder="sci-fi, classic"
+          onChange={(e) => setTagsText(e.target.value)}
+        />
+      </label>
+
       <label className="checkbox">
         <input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} />
-        I have read this book
+        Already read
       </label>
 
-      <label>
-        Rating
-        <select value={rating} disabled={!read} onChange={(e) => setRating(e.target.value)}>
-          <option value="">No rating</option>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
-      </label>
+      {read && (
+        <label>
+          Rating
+          <select value={rating} onChange={(e) => setRating(e.target.value)}>
+            <option value="">No rating</option>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
-      {error && (
-        <ul className="form-errors">
-          {error.split("; ").map((message) => (
+      {errors.length > 0 && (
+        <ul className="form-errors" role="alert">
+          {errors.map((message) => (
             <li key={message}>{message}</li>
           ))}
         </ul>

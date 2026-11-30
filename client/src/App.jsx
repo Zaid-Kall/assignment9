@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { listAuthors } from "./api/authors.js";
 import { createBook, deleteBook, listBooks, replaceBook, updateBook } from "./api/books.js";
 import BookControls from "./components/BookControls.jsx";
 import BookForm from "./components/BookForm.jsx";
@@ -17,6 +18,26 @@ function App() {
   const [form, setForm] = useState(null);
   const [actionError, setActionError] = useState("");
   const [result, setResult] = useState({ key: "", items: [], total: 0, error: "" });
+  const [authors, setAuthors] = useState([]);
+  const [authorsError, setAuthorsError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    listAuthors(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setAuthors(data);
+          setAuthorsError("");
+        }
+      })
+      .catch((err) => {
+        if (err.name === "AbortError") return;
+        setAuthorsError(err.message);
+      });
+
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQ(filters.q.trim()), 300);
@@ -94,6 +115,7 @@ function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  // The screen changes only after the server has confirmed the save
   async function handleSave(payload) {
     if (form.book) {
       await replaceBook(form.book.id, payload);
@@ -133,6 +155,8 @@ function App() {
         <BookForm
           key={form.book ? form.book.id : "new"}
           book={form.book}
+          authors={authors}
+          authorsError={authorsError}
           onSubmit={handleSave}
           onCancel={() => setForm(null)}
         />

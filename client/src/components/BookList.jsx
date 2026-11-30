@@ -39,8 +39,17 @@ function BookList({
           <div>
             <h2>{book.title}</h2>
             <p className="meta">
-              {book.author} · {book.year} · {book.genre}
+              {book.author ? book.author.name : "Unknown author"} · {book.year} · {book.genre}
             </p>
+            {book.tags.length > 0 && (
+              <p className="meta">
+                {book.tags.map((tag) => (
+                  <span key={tag} className="badge">
+                    #{tag}
+                  </span>
+                ))}
+              </p>
+            )}
           </div>
           <div className="status">
             <span className={book.read ? "badge read" : "badge"}>
