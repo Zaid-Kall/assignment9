@@ -201,6 +201,25 @@ app.patch("/api/books/:id", async (req, res, next) => {
     handleDbError(err, res, next);
   }
 });
+app.delete("/api/authors/:id", async (req, res, next) => {
+  try {
+    const author = await Author.findById(req.params.id);
+    if (!author) return res.status(404).json({ error: "Author not found" });
+
+    // MongoDB will not protect this for us, so we check by hand
+    const bookCount = await Book.countDocuments({ author: author._id });
+    if (bookCount > 0) {
+      return res.status(409).json({
+        error: `Cannot delete this author: ${bookCount} book(s) still belong to them`,
+      });
+    }
+
+    await author.deleteOne();
+    res.status(204).end();
+  } catch (err) {
+    handleDbError(err, res, next);
+  }
+});
 // ---- more routes will be added here ----
 
 // Anything that matched no route
