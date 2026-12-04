@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import Author from "./models/Author.js";
 import Book, { GENRES } from "./models/Book.js";
 import { requestLogger } from "./middleware/requestLogger.js";
+import { validateId } from "./middleware/validateId.js";
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 const MONGODB_URI =
@@ -49,7 +50,9 @@ function handleDbError(err, res, next) {
   }
   next(err);
 }
-
+// Every route with an :id checks the id first (all methods, all paths below it)
+app.use("/api/authors/:id", validateId);
+app.use("/api/books/:id", validateId);
 // ---------- authors ----------
 
 app.get("/api/authors", async (req, res, next) => {
