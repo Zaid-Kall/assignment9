@@ -3,7 +3,7 @@ import cors from "cors";
 import mongoose from "mongoose";
 import Author from "./models/Author.js";
 import Book, { GENRES } from "./models/Book.js";
-
+import { requestLogger } from "./middleware/requestLogger.js";
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 const MONGODB_URI =
@@ -21,11 +21,8 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 
 const app = express();
 
-// Log every request
-app.use((req, res, next) => {
-  console.log(`${new Date().toISOString()} ${req.method} ${req.originalUrl}`);
-  next();
-});
+// Log every request when its response is finished
+app.use(requestLogger);
 
 app.use(cors({ origin: CLIENT_ORIGIN, exposedHeaders: ["X-Total-Count", "Location"] }));
 app.use(express.json());
