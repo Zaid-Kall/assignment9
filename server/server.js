@@ -5,7 +5,7 @@ import Author from "./models/Author.js";
 import Book, { GENRES } from "./models/Book.js";
 import { requestLogger } from "./middleware/requestLogger.js";
 import { validateId } from "./middleware/validateId.js";
-import { requireAuth } from "./middleware/auth.js";
+import { requireAuth, requireRole } from "./middleware/auth.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import User from "./models/User.js";
@@ -192,7 +192,7 @@ app.post("/api/authors", async (req, res, next) => {
     handleDbError(err, res, next);
   }
 });
-app.patch("/api/authors/:id", async (req, res, next) => {
+app.patch("/api/authors/:id",requireRole("admin"), async (req, res, next) => {
   try {
     if (!isPlainObject(req.body)) {
       return res.status(400).json({ error: "Request body must be a JSON object" });
@@ -306,7 +306,7 @@ app.patch("/api/books/:id", async (req, res, next) => {
     handleDbError(err, res, next);
   }
 });
-app.delete("/api/authors/:id", async (req, res, next) => {
+app.delete("/api/authors/:id",requireRole("admin"), async (req, res, next) => {
   try {
     const author = await Author.findById(req.params.id);
     if (!author) return res.status(404).json({ error: "Author not found" });
