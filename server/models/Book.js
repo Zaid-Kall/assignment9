@@ -19,6 +19,12 @@ const bookSchema = new mongoose.Schema(
       ref: "Author",
       required: [true, "author is required"],
     },
+    // The user who owns the book. The server sets it from the token, never from the request.
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: [true, "owner is required"],
+    },
     year: {
       type: Number,
       required: [true, "year is required"],
@@ -83,10 +89,11 @@ const bookSchema = new mongoose.Schema(
   }
 );
 
-// Same title (any letter case) and same author cannot exist twice.
+// The same title (any letter case) and the same author cannot exist twice FOR THE SAME OWNER.
+// Two different users may have the same book.
 // collation strength 2 makes the comparison case-insensitive.
 bookSchema.index(
-  { author: 1, title: 1 },
+  { owner: 1, author: 1, title: 1 },
   { unique: true, collation: { locale: "en", strength: 2 } }
 );
 
