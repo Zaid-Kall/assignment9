@@ -235,7 +235,7 @@ app.post("/api/books", async (req, res, next) => {
     const authorError = await checkAuthor(data.author);
     if (authorError) return res.status(400).json({ error: authorError });
 
-    const book = await Book.create(data);
+    const book = await Book.create({ ...data, owner: req.user._id });
     await book.populate("author", "name");
     res.status(201).location(`/api/books/${book.id}`).json(book);
   } catch (err) {
@@ -245,7 +245,7 @@ app.post("/api/books", async (req, res, next) => {
 
 app.get("/api/books/:id", async (req, res, next) => {
   try {
-    const book = await Book.findById(req.params.id).populate("author", "name");
+    const book = await Book.findOne({ _id: req.params.id, owner: req.user._id }).populate("author", "name");
     if (!book) return res.status(404).json({ error: "Book not found" });
     res.json(book);
   } catch (err) {
@@ -260,7 +260,7 @@ app.put("/api/books/:id", async (req, res, next) => {
     }
     const data = pickFields(req.body, BOOK_FIELDS);
 
-    const book = await Book.findById(req.params.id);
+    const book = await Book.findOne({ _id: req.params.id, owner: req.user._id });
     if (!book) return res.status(404).json({ error: "Book not found" });
 
     const authorError = await checkAuthor(data.author);
@@ -292,7 +292,7 @@ app.patch("/api/books/:id", async (req, res, next) => {
     }
     const data = pickFields(req.body, BOOK_FIELDS);
 
-    const book = await Book.findById(req.params.id);
+    const book = await Book.findOne({ _id: req.params.id, owner: req.user._id });
     if (!book) return res.status(404).json({ error: "Book not found" });
 
     const authorError = await checkAuthor(data.author);
@@ -327,7 +327,7 @@ app.delete("/api/authors/:id", async (req, res, next) => {
 });
 app.delete("/api/books/:id", async (req, res, next) => {
   try {
-    const book = await Book.findByIdAndDelete(req.params.id);
+    const book = await Book.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
     if (!book) return res.status(404).json({ error: "Book not found" });
     res.status(204).end();
   } catch (err) {
