@@ -5,6 +5,8 @@ import Author from "./models/Author.js";
 import Book, { GENRES } from "./models/Book.js";
 import { requestLogger } from "./middleware/requestLogger.js";
 import { validateId } from "./middleware/validateId.js";
+import bcrypt from "bcrypt";
+import User from "./models/User.js";
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 const MONGODB_URI =
@@ -50,6 +52,41 @@ function handleDbError(err, res, next) {
   }
   next(err);
 }
+// ---------- authentication (public routes) ----------
+
+const BCRYPT_COST = 12;
+
+app.post("/api/auth/register", async (req, res, next) => {
+  try {
+    if (!isPlainObject(req.body)) {
+      return res.status(400).json({ error: "Request body must be a JSON object" });
+    }
+    // Only email and password are read: a "role" (or any other field) is ignored
+    const { email, password } = req.body;
+
+    const errors = [];
+    if (typeof email !== "string") errors.push("email must be a string");
+    if (typeof password !== "string") {
+      errors.push("password must be a string");
+    } else if (password.length < 8) {
+      errors.push("password must have at least 8 characters");
+    } else if (Buffer.byteLength(password, "utf8") > 72) {
+      // bcrypt only uses the first 72 bytes of a password
+      errors.push("password must not be longer than 72 bytes");
+    }
+    if (errors.length > 0) {
+      return res.status(400).json({ error: "Validation failed", details: errors });
+    }
+
+    const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
+    // the role is never taken from the request: the schema default is "user"
+    const user = await User.create({ email, passwordHash });
+    res.status(201).json(user);
+  } catch (err) {
+    // a duplicate email is a MongoServerError 11000 from the unique index -> 409
+    handleDbError(err, res, next);
+  }
+});
 // Every route with an :id checks the id first (all methods, all paths below it)
 app.use("/api/authors/:id", validateId);
 app.use("/api/books/:id", validateId);
@@ -407,7 +444,7 @@ async function start() {
   try {
     await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 3000 });
     // Make sure the indexes (including the unique ones) are built
-    await Promise.all([Author.init(), Book.init()]);
+    await Promise.all([Author.init(), Book.init(), User.init()]);
   } catch (err) {
     console.error(`Could not connect to MongoDB: ${err.message}`);
     process.exit(1);
