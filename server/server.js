@@ -422,7 +422,8 @@ app.get("/api/books", async (req, res, next) => {
         .status(400)
         .json({ error: "Invalid query", details: parsed.errors });
     }
-    const { filter, sort, limit, page } = parsed;
+    const { sort, limit, page } = parsed;
+const filter = { ...parsed.filter, owner: req.user._id };
 
     // The page and the total count are requested at the same time
     const [books, total] = await Promise.all([
@@ -446,6 +447,7 @@ app.get("/api/stats", async (req, res, next) => {
   try {
     const [totals, genres] = await Promise.all([
       Book.aggregate([
+        { $match: { owner: req.user._id } },
         {
           $group: {
             _id: null,
@@ -455,7 +457,7 @@ app.get("/api/stats", async (req, res, next) => {
           },
         },
       ]),
-      Book.aggregate([{ $group: { _id: "$genre", count: { $sum: 1 } } }]),
+      Book.aggregate([{ $match: { owner: req.user._id } },{ $group: { _id: "$genre", count: { $sum: 1 } } }]),
     ]);
 
     const t = totals[0] ?? { total: 0, read: 0, averageRating: null };
