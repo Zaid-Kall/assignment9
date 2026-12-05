@@ -5,6 +5,7 @@ import Author from "./models/Author.js";
 import Book, { GENRES } from "./models/Book.js";
 import { requestLogger } from "./middleware/requestLogger.js";
 import { validateId } from "./middleware/validateId.js";
+import { requireAuth } from "./middleware/auth.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import User from "./models/User.js";
@@ -131,6 +132,18 @@ app.post("/api/auth/login", async (req, res, next) => {
   } catch (err) {
     handleDbError(err, res, next);
   }
+});
+// ---------- everything below this line needs a valid token ----------
+// requireAuth is applied to path prefixes, so a route added later under
+// one of them is protected automatically. The public routes above stay open.
+
+app.use("/api/me", requireAuth);
+app.use("/api/books", requireAuth);
+app.use("/api/authors", requireAuth);
+app.use("/api/stats", requireAuth);
+
+app.get("/api/me", (req, res) => {
+  res.json(req.user);
 });
 // Every route with an :id checks the id first (all methods, all paths below it)
 app.use("/api/authors/:id", validateId);
