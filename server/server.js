@@ -6,6 +6,7 @@ import Book, { GENRES } from "./models/Book.js";
 import { requestLogger } from "./middleware/requestLogger.js";
 import { validateId } from "./middleware/validateId.js";
 import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
 import User from "./models/User.js";
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
@@ -84,6 +85,50 @@ app.post("/api/auth/register", async (req, res, next) => {
     res.status(201).json(user);
   } catch (err) {
     // a duplicate email is a MongoServerError 11000 from the unique index -> 409
+    handleDbError(err, res, next);
+  }
+});
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "1h";
+
+// The hash of a password nobody knows. It is compared when the email does not
+// exist, so an unknown email takes about as long as a wrong password.
+const DUMMY_HASH = await bcrypt.hash("a password nobody has", BCRYPT_COST);
+
+app.post("/api/auth/login", async (req, res, next) => {
+  try {
+    if (!isPlainObject(req.body)) {
+      return res.status(400).json({ error: "Request body must be a JSON object" });
+    }
+    const { email, password } = req.body;
+    if (typeof email !== "string" || typeof password !== "string") {
+      return res
+        .status(400)
+        .json({ error: "email and password must be strings" });
+    }
+
+    // the hash is excluded from queries by default, so it is asked for here
+    const user = await User.findOne({
+      email: email.trim().toLowerCase(),
+    }).select("+passwordHash");
+
+    const passwordIsRight = await bcrypt.compare(
+      password,
+      user ? user.passwordHash : DUMMY_HASH
+    );
+
+    // same status, same message and same header for both failures
+    if (!user || !passwordIsRight) {
+      res.set("WWW-Authenticate", "Bearer");
+      return res.status(401).json({ error: "Invalid email or password" });
+    }
+
+    // the token carries only the user's id (sub) and the role
+    const token = jwt.sign({ sub: user.id, role: user.role }, JWT_SECRET, {
+      algorithm: "HS256",
+      expiresIn: JWT_EXPIRES_IN,
+    });
+    res.json({ token, user });
+  } catch (err) {
     handleDbError(err, res, next);
   }
 });
