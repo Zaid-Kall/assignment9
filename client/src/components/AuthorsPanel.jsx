@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { createAuthor, deleteAuthor } from "../api/authors.js";
+import { useAuth } from "../useAuth.js";
 
 function AuthorsPanel({ authors, onChanged }) {
+  const { user } = useAuth();
+  // Only a mirror of the server's rule: the server still answers 403 to anyone else
+  const isAdmin = user?.role === "admin";
+
   const [name, setName] = useState("");
   const [born, setBorn] = useState("");
   const [errors, setErrors] = useState([]);
@@ -41,7 +46,7 @@ function AuthorsPanel({ authors, onChanged }) {
       await deleteAuthor(author.id);
       onChanged();
     } catch (err) {
-      // For example the 409 message: the author still has books
+      // For example the 409 message (the author still has books) or the 403 message
       setDeleteError(err.message);
     } finally {
       setDeletingId("");
@@ -93,16 +98,18 @@ function AuthorsPanel({ authors, onChanged }) {
               <h2>{author.name}</h2>
               <p className="meta">{author.born ? `Born ${author.born}` : "Birth year unknown"}</p>
             </div>
-            <div className="status">
-              <button
-                type="button"
-                className="danger"
-                disabled={deletingId === author.id}
-                onClick={() => handleDelete(author)}
-              >
-                {deletingId === author.id ? "Deleting..." : "Delete"}
-              </button>
-            </div>
+            {isAdmin && (
+              <div className="status">
+                <button
+                  type="button"
+                  className="danger"
+                  disabled={deletingId === author.id}
+                  onClick={() => handleDelete(author)}
+                >
+                  {deletingId === author.id ? "Deleting..." : "Delete"}
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
