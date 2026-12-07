@@ -134,3 +134,456 @@ The order in `server.js` is deliberate. From first to last:
 ## Testing evidence
 
 Every request below was sent with `curl --include` (status line, headers and body) against the seeded database, in this order. Ids and dates change on every run, and the tokens are shortened on purpose. The seed data and the two users `ev-a-...` and `ev-b-...` (registered by these requests) are the only users involved.
+### 1. Registration: 201 and no hash in the response
+
+```
+curl --include -X POST http://localhost:3000/api/auth/register -H "Content-Type: application/json" --data '{"password":"Evidence-Pass-123","email":"ev-a-35301@example.com"}'
+
+HTTP/1.1 201 Created
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 158
+ETag: W/"9e-H1JG6HFy8ebtpJ2d7pkMSOdJF7k"
+Date: Mon, 07 Dec 2026 08:18:39 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"email":"ev-a-35301@example.com","role":"user","createdAt":"2026-12-07T08:18:39.367Z","updatedAt":"2026-12-07T08:18:39.367Z","id":"6b166bdf362815ff36d851db"}
+```
+
+### 2. Registration with an extra role field still creates a normal user
+
+```
+curl --include -X POST http://localhost:3000/api/auth/register -H "Content-Type: application/json" --data '{"email":"ev-b-35301@example.com","password":"Evidence-Pass-123","role":"admin"}'
+
+HTTP/1.1 201 Created
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 158
+ETag: W/"9e-+ynBB9czZp/VYND0sWbz4UTSHwU"
+Date: Mon, 07 Dec 2026 08:18:40 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"email":"ev-b-35301@example.com","role":"user","createdAt":"2026-12-07T08:18:40.102Z","updatedAt":"2026-12-07T08:18:40.102Z","id":"6b166be0362815ff36d851dc"}
+```
+
+### 3. Duplicate email: 409
+
+```
+curl --include -X POST http://localhost:3000/api/auth/register -H "Content-Type: application/json" --data '{"password":"Evidence-Pass-123","email":"ev-a-35301@example.com"}'
+
+HTTP/1.1 409 Conflict
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 55
+ETag: W/"37-uvtSUE4YzkNk4uHdI8qU42HDwLI"
+Date: Mon, 07 Dec 2026 08:18:40 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"A record with the same email already exists"}
+```
+
+### 4. Invalid email: 400
+
+```
+curl --include -X POST http://localhost:3000/api/auth/register -H "Content-Type: application/json" --data '{"password":"Evidence-Pass-123","email":"not-an-email"}'
+
+HTTP/1.1 400 Bad Request
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 62
+ETag: W/"3e-2OTIjoYQB6wRJuxUEa6so7xokFw"
+Date: Mon, 07 Dec 2026 08:18:41 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Validation failed","details":["email is not valid"]}
+```
+
+### 5. Too short password: 400
+
+```
+curl --include -X POST http://localhost:3000/api/auth/register -H "Content-Type: application/json" --data '{"password":"short","email":"short-35301@example.com"}'
+
+HTTP/1.1 400 Bad Request
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 84
+ETag: W/"54-Xrt1Y3Qcg2EguMMiaHRPjPi1ygw"
+Date: Mon, 07 Dec 2026 08:18:41 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Validation failed","details":["password must have at least 8 characters"]}
+```
+
+### 6. Login: 200, a token and the user
+
+The token is shortened here on purpose.
+
+```
+curl --include -X POST http://localhost:3000/api/auth/login -H "Content-Type: application/json" --data '{"password":"Evidence-Pass-123","email":"ev-a-35301@example.com"}'
+
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 369
+ETag: W/"171-8Wp1jqyIMLydha1Cg5q6kP4wuc8"
+Date: Mon, 07 Dec 2026 08:18:42 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"token":"eyJhbGciOiJIUzI1NiIs...","user":{"email":"ev-a-35301@example.com","role":"user","createdAt":"2026-12-07T08:18:39.367Z","updatedAt":"2026-12-07T08:18:39.367Z","id":"6b166bdf362815ff36d851db"}}
+```
+
+### 7. Wrong password: 401
+
+```
+curl --include -X POST http://localhost:3000/api/auth/login -H "Content-Type: application/json" --data '{"password":"Wrong-Pass-999","email":"ev-a-35301@example.com"}'
+
+HTTP/1.1 401 Unauthorized
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+WWW-Authenticate: Bearer
+Content-Type: application/json; charset=utf-8
+Content-Length: 37
+ETag: W/"25-3YG4LRpklFolV4uVOnUIRm2hZA0"
+Date: Mon, 07 Dec 2026 08:18:42 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Invalid email or password"}
+```
+
+### 8. Unknown email: 401 (looks the same as 7)
+
+```
+curl --include -X POST http://localhost:3000/api/auth/login -H "Content-Type: application/json" --data '{"password":"Wrong-Pass-999","email":"nobody-35301@example.com"}'
+
+HTTP/1.1 401 Unauthorized
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+WWW-Authenticate: Bearer
+Content-Type: application/json; charset=utf-8
+Content-Length: 37
+ETag: W/"25-3YG4LRpklFolV4uVOnUIRm2hZA0"
+Date: Mon, 07 Dec 2026 08:18:43 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Invalid email or password"}
+```
+
+### 9. GET /api/me with a valid token: 200
+
+```
+curl --include -X GET http://localhost:3000/api/me -H "Authorization: Bearer TOKEN of user A"
+
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 158
+ETag: W/"9e-H1JG6HFy8ebtpJ2d7pkMSOdJF7k"
+Date: Mon, 07 Dec 2026 08:18:43 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"email":"ev-a-35301@example.com","role":"user","createdAt":"2026-12-07T08:18:39.367Z","updatedAt":"2026-12-07T08:18:39.367Z","id":"6b166bdf362815ff36d851db"}
+```
+
+### 10. GET /api/me without a token: 401
+
+```
+curl --include -X GET http://localhost:3000/api/me
+
+HTTP/1.1 401 Unauthorized
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+WWW-Authenticate: Bearer
+Content-Type: application/json; charset=utf-8
+Content-Length: 35
+ETag: W/"23-5acMW0iwqotvKDNixkkFKwa08HY"
+Date: Mon, 07 Dec 2026 08:18:43 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Authentication required"}
+```
+
+### 11. Tampered token: 401
+
+Produced by decoding the payload of a valid token, changing role to admin, and putting it back with the old signature.
+
+```
+curl --include -X GET http://localhost:3000/api/me -H "Authorization: Bearer TAMPERED token"
+
+HTTP/1.1 401 Unauthorized
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+WWW-Authenticate: Bearer
+Content-Type: application/json; charset=utf-8
+Content-Length: 35
+ETag: W/"23-5acMW0iwqotvKDNixkkFKwa08HY"
+Date: Mon, 07 Dec 2026 08:18:43 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Authentication required"}
+```
+
+### 12. Expired token: 401
+
+Produced with jsonwebtoken and the real secret, using expiresIn of -10 seconds (already expired when signed).
+
+```
+curl --include -X GET http://localhost:3000/api/me -H "Authorization: Bearer EXPIRED token"
+
+HTTP/1.1 401 Unauthorized
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+WWW-Authenticate: Bearer
+Content-Type: application/json; charset=utf-8
+Content-Length: 35
+ETag: W/"23-5acMW0iwqotvKDNixkkFKwa08HY"
+Date: Mon, 07 Dec 2026 08:18:44 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Authentication required"}
+```
+
+### 13. User A creates a book: 201
+
+```
+curl --include -X POST http://localhost:3000/api/books -H "Authorization: Bearer TOKEN of user A" -H "Content-Type: application/json" --data '{"title":"Evidence Book 35301","genre":"fiction","read":false,"author":"6b14633bd305aef5a4e1c702","year":2000}'
+
+HTTP/1.1 201 Created
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Location: /api/books/6b166be5362815ff36d851df
+Content-Type: application/json; charset=utf-8
+Content-Length: 306
+ETag: W/"132-DjRCvBFART2Qhk0vP7qqtA2dFBU"
+Date: Mon, 07 Dec 2026 08:18:45 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"title":"Evidence Book 35301","author":{"name":"Carl Sagan","id":"6b14633bd305aef5a4e1c702"},"owner":"6b166bdf362815ff36d851db","year":2000,"genre":"fiction","read":false,"rating":null,"tags":[],"createdAt":"2026-12-07T08:18:45.421Z","updatedAt":"2026-12-07T08:18:45.421Z","id":"6b166be5362815ff36d851df"}
+```
+
+### 14. User B asks for the book of user A: 404
+
+```
+curl --include -X GET http://localhost:3000/api/books/6b166be5362815ff36d851df -H "Authorization: Bearer TOKEN of user B"
+
+HTTP/1.1 404 Not Found
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 26
+ETag: W/"1a-9K7Ys+5Z9m3qczPTmMk82VGBL7g"
+Date: Mon, 07 Dec 2026 08:18:45 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Book not found"}
+```
+
+### 15. The id of user B (to compare with the owner below)
+
+```
+curl --include -X GET http://localhost:3000/api/me -H "Authorization: Bearer TOKEN of user B"
+
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 158
+ETag: W/"9e-+ynBB9czZp/VYND0sWbz4UTSHwU"
+Date: Mon, 07 Dec 2026 08:18:45 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"email":"ev-b-35301@example.com","role":"user","createdAt":"2026-12-07T08:18:40.102Z","updatedAt":"2026-12-07T08:18:40.102Z","id":"6b166be0362815ff36d851dc"}
+```
+
+### 16. A book created with an owner in the body: the owner is still the authenticated user B
+
+The body names user A as the owner, but the server sets the owner from the token.
+
+```
+curl --include -X POST http://localhost:3000/api/books -H "Authorization: Bearer TOKEN of user B" -H "Content-Type: application/json" --data '{"author":"6b14633bd305aef5a4e1c702","owner":"6b166bdf362815ff36d851db","year":2001,"genre":"fiction","read":false,"title":"Owner Test 35301"}'
+
+HTTP/1.1 201 Created
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Location: /api/books/6b166be5362815ff36d851e0
+Content-Type: application/json; charset=utf-8
+Content-Length: 303
+ETag: W/"12f-cw5pAde+NCfyNmvjcNEYFo7ROnA"
+Date: Mon, 07 Dec 2026 08:18:45 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"title":"Owner Test 35301","author":{"name":"Carl Sagan","id":"6b14633bd305aef5a4e1c702"},"owner":"6b166be0362815ff36d851dc","year":2001,"genre":"fiction","read":false,"rating":null,"tags":[],"createdAt":"2026-12-07T08:18:45.703Z","updatedAt":"2026-12-07T08:18:45.703Z","id":"6b166be5362815ff36d851e0"}
+```
+
+### 17. A normal user deleting an author: 403
+
+```
+curl --include -X DELETE http://localhost:3000/api/authors/6b14633bd305aef5a4e1c702 -H "Authorization: Bearer TOKEN of user A"
+
+HTTP/1.1 403 Forbidden
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 49
+ETag: W/"31-tOIbbMEhPTFcjU/BM6gto+l5irk"
+Date: Mon, 07 Dec 2026 08:18:45 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"You do not have permission to do this"}
+```
+
+### 18. The administrator deletes an author without books: 204
+
+```
+curl --include -X DELETE http://localhost:3000/api/authors/6b166be5362815ff36d851e1 -H "Authorization: Bearer TOKEN of the administrator"
+
+HTTP/1.1 204 No Content
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Date: Mon, 07 Dec 2026 08:18:46 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+```
+
+### 19. The administrator deletes an author who still has books: 409
+
+The 409 comes from the rule that an author with books (of any user) cannot be deleted, even by an administrator.
+
+```
+curl --include -X DELETE http://localhost:3000/api/authors/6b14633bd305aef5a4e1c702 -H "Authorization: Bearer TOKEN of the administrator"
+
+HTTP/1.1 409 Conflict
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 69
+ETag: W/"45-bY2v0aMjADfqSrq0maCKxFlTVPk"
+Date: Mon, 07 Dec 2026 08:18:46 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Cannot delete this author: 3 book(s) still belong to them"}
+```
+
+### 20. Statistics of alice@example.com
+
+```
+curl --include -X GET http://localhost:3000/api/stats -H "Authorization: Bearer TOKEN of alice"
+
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 112
+ETag: W/"70-WQ0I9akgaq1P7E6SbkAMB+2uqko"
+Date: Mon, 07 Dec 2026 08:18:48 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"total":5,"read":3,"unread":2,"averageRating":4.67,"byGenre":{"fantasy":1,"fiction":1,"history":1,"science":2}}
+```
+
+### 21. Statistics of bob@example.com (different numbers)
+
+```
+curl --include -X GET http://localhost:3000/api/stats -H "Authorization: Bearer TOKEN of bob"
+
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Type: application/json; charset=utf-8
+Content-Length: 99
+ETag: W/"63-CwKkFvcb4pBc/7CSeDPFtcA21/0"
+Date: Mon, 07 Dec 2026 08:18:48 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"total":5,"read":2,"unread":3,"averageRating":4.5,"byGenre":{"fantasy":1,"fiction":3,"history":1}}
+```
+
+### 22. Preflight OPTIONS request for a call that carries the Authorization header
+
+Sent without a token, like a browser does. The server answers it before requireAuth.
+
+```
+curl --include -X OPTIONS http://localhost:3000/api/books -H "Origin: http://localhost:5173" -H "Access-Control-Request-Method: GET" -H "Access-Control-Request-Headers: authorization"
+
+HTTP/1.1 204 No Content
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin, Access-Control-Request-Headers
+Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE
+Access-Control-Allow-Headers: authorization
+Access-Control-Expose-Headers: X-Total-Count,Location
+Content-Length: 0
+Date: Mon, 07 Dec 2026 08:18:48 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+```
