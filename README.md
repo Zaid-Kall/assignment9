@@ -587,3 +587,115 @@ Connection: keep-alive
 Keep-Alive: timeout=5
 
 ```
+# Experiments
+
+## Hashing time on this computer
+
+```
+SHA-256 (one hash): average 0.02 ms over 1000 runs
+bcrypt cost 10: average 148.99 ms over 5 runs
+bcrypt cost 12: average 575.77 ms over 5 runs
+bcrypt cost 14: average 2257.10 ms over 3 runs
+```
+
+## Login timing
+
+```
+Existing email, wrong password: average 576.2 ms, min 568.2 ms, max 611.6 ms (10 requests)
+Unknown email: average 685.5 ms, min 568.9 ms, max 1,059.1 ms (10 requests)
+```
+
+## Tampered token: jwt.decode against jwt.verify
+
+```
+Original payload: {"sub":"6b14633bd305aef5a4e1c6fb","role":"user","iat":1796632967,"exp":1796636567}
+jwt.decode (does not check the signature): {"sub":"6b14633bd305aef5a4e1c6fb","role":"admin","iat":1796632967,"exp":1796636567}
+jwt.verify: JsonWebTokenError: invalid signature
+```
+
+## mongosh: db.users.findOne()
+
+```
+{
+  _id: ObjectId('6b166bdf362815ff36d851db'),
+  email: 'ev-a-35301@example.com',
+  passwordHash: '$2b$12$DxZVJrs743sXR2h7gYlHSuM2sOOc9gKfyIYYGTzIYgRNyxmMWW.v6',
+  role: 'user',
+  createdAt: ISODate('2026-12-07T08:18:39.367Z'),
+  updatedAt: ISODate('2026-12-07T08:18:39.367Z'),
+  __v: 0
+}
+```
+
+## mongosh: db.books.findOne()
+
+```
+{
+  _id: ObjectId('6b166be5362815ff36d851df'),
+  title: 'Evidence Book 35301',
+  author: ObjectId('6b14633bd305aef5a4e1c702'),
+  owner: ObjectId('6b166bdf362815ff36d851db'),
+  year: 2000,
+  genre: 'fiction',
+  read: false,
+  rating: null,
+  tags: [],
+  createdAt: ISODate('2026-12-07T08:18:45.421Z'),
+  updatedAt: ISODate('2026-12-07T08:18:45.421Z'),
+  __v: 0
+}
+```
+
+## Preflight (CORS) evidence
+
+The browser sends an `OPTIONS` request first, because the client sends an `Authorization` header and a JSON body from another origin (`localhost:5173` to `localhost:3000`). The curl evidence above shows the answer: status `204`, `Access-Control-Allow-Headers: authorization` and `Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE`. The server log shows the same order for every page load, for example `OPTIONS /api/me 204` followed by `GET /api/me 200`. The preflight carries no token, so `cors` must answer it before `requireAuth` sees it.
+
+## Answers to the reasoning questions
+
+### Question 1: why `cors` comes before `requireAuth`
+
+I moved `app.use(cors(...))` below the `requireAuth` lines (after the login route) and restarted the server. Login in the browser then failed. The console showed: `Access to fetch at 'http://localhost:3000/api/auth/login' from origin 'http://localhost:5173' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.` The network line said `POST http://localhost:3000/api/auth/login net::ERR_FAILED 200 (OK)`. So the server really answered `200`, but the browser threw the answer away because it had no CORS header, and the page only showed "Cannot reach the server. Is it running?". The protected routes would fail even earlier: the preflight request has no token, so `requireAuth` would answer it with `401` before `cors` could add its headers. `cors` has to be first so every answer, including errors and preflights, carries the CORS headers. I moved the line back afterwards (`git checkout server/server.js`) and login worked again.
+
+### Question 2: bcrypt compared with SHA-256
+
+On this computer one SHA-256 hash took about 0.02 ms (average of 1000 runs). bcrypt with cost 12 took about 575.77 ms (average of 5 runs), roughly 29,000 times slower. Each cost step doubles the work: cost 10 took 148.99 ms, cost 12 took 575.77 ms and cost 14 took 2257.10 ms (about 4 times more for every 2 steps). For someone who steals the database, SHA-256 allows about 50,000 guesses per second on one core in my measurement, while bcrypt cost 12 allows less than 2 guesses per second. For a real user the same delay is only about half a second per login, which is acceptable. Cost 14 (over 2 seconds) would make every login slow and make it easy to overload the server with login requests, so I chose 12.
+
+### Question 3: decoding compared with verifying a token
+
+I changed the payload of a token to `role: admin` and kept the old signature. `jwt.decode` happily showed `role: admin`, because the payload is only base64url text, not encrypted and not checked. `jwt.verify` threw `JsonWebTokenError: invalid signature`. The server always uses `jwt.verify` with `algorithms: ["HS256"]` and answers `401` (see the tampered token evidence above). A token can be read by anyone, but it cannot be changed without the secret, so the server must never trust a token it has only decoded.
+
+### Question 4: 401, 403 and 404
+
+- `401`: no token, a tampered token or an expired token, for example `GET /api/me` without a header. The server does not know who is calling.
+- `403`: the caller is known but not allowed, for example a normal user sending `DELETE /api/authors/:id`. Only the admin may do that.
+- `404`: a user asks for a book that belongs to another user. Every book query includes `owner: req.user._id`, so the server answers exactly as if the book did not exist. A `403` would tell the caller that the book exists.
+
+### Question 5: login messages and timing
+
+A wrong password and an unknown email both return `401` with the same body `Invalid email or password`, the same `WWW-Authenticate: Bearer` header and even the same ETag, so the answer does not show which emails exist. For timing, 10 requests with an existing email and a wrong password took 576.2 ms on average (min 568.2, max 611.6), and 10 requests with an unknown email took 685.5 ms on average (min 568.9, max 1059.1). The two minimum values are almost equal; the higher average comes from one slow request (1059.1 ms), so with this few samples I see no reliable timing difference. The login code compares the password with a dummy hash when the email is unknown, so both cases pay for one bcrypt comparison. What still leaks: registration answers `409` for an email that already exists, so someone can find out which emails have an account. A real service would send a neutral message and tell the owner by email.
+
+### Question 6: what logout really does
+
+I logged in as alice, saved the token in a variable in the browser console, clicked Log out, and then sent `GET /api/me` with the old token. The server answered `200`. Log out only removes the session from `localStorage` in the browser. The server keeps no list of tokens, so a token stays valid until it expires (1 hour here). To really end a session the server would need extra state: a denylist of token ids (`jti`) checked on each request, a token version number stored on the user, or very short access tokens together with refresh tokens that can be revoked.
+
+### Question 7: where the token is stored
+
+I store the session in `localStorage` because it is simple and the client sends the token in the `Authorization` header. The risk is XSS: any script that runs on the page can read `localStorage` and steal the token. An `httpOnly` cookie cannot be read by JavaScript, which removes that risk, but the browser then sends it automatically on every request to the server, so the app needs protection against CSRF (`SameSite` cookies and a CSRF token). Neither choice is perfect; they move the risk from XSS to CSRF.
+
+## Self-study notes
+
+- bcrypt only uses the first 72 bytes of a password, so the server rejects longer passwords instead of silently cutting them.
+- Login compares against a dummy hash when the email is unknown, so the unknown-email path also runs bcrypt and takes about the same time.
+- The `JWT_SECRET` was generated with `crypto.randomBytes(48)`; a short or guessable secret would let anyone forge tokens.
+- `jwt.verify` is called with `algorithms: ["HS256"]`, so a token that claims another algorithm (for example `none`) is refused. It throws `TokenExpiredError` for an old token and `JsonWebTokenError` for a bad one.
+- A `401` answer should include a `WWW-Authenticate: Bearer` header; the server adds it.
+- To test an expired token I signed one with a negative `expiresIn`; the server answered `401`.
+- Refresh tokens: a short-lived access token plus a long-lived refresh token that the server stores and can revoke. I only studied the idea and did not build it.
+
+## Challenges
+
+- The seed script failed with `E11000 duplicate key` because the database still had the old index on `author` and `title`. The new unique index is per owner, so I added `Book.syncIndexes()` to the seed script to remove the old one.
+- After the first login the page asked for the books before the token was set. I fixed it by reading the saved session in the state initializer of `AuthContext`, so the token is set before the first request.
+- `react-router` was not installed in the client and the import failed, so I installed it and imported from `"react-router"`.
+- The browser autofilled an old password and login failed with `Invalid email or password`; typing the seed password fixed it.
+- Moving `cors` for the experiment broke login in the browser, which is why the final order puts it right after `express.json` and before every auth route.
